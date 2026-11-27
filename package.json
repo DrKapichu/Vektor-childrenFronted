@@ -1,0 +1,38 @@
+{
+  "name": "trainingclient.theme.magical",
+  "version": "0.0.1",
+  "main": "dist/index.js",
+  "module": "dist/index.mjs",
+  "browser": "",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc && vite build",
+    "dev": "vite",
+    "build:lib": "tsup",
+    "dev:lib": "tsup --watch",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "",
+  "devDependencies": {
+    "tsup": "^8.4.0",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.3",
+    "vite-plugin-static-copy": "^4.1.1",
+    "vitest": "^3.1.2"
+  },
+  "dependencies": {
+    "@jspsych/plugin-html-keyboard-response": "^2.1.0",
+    "@pixi/devtools": "^2.0.1",
+    "@pixi/ui": "^2.4.1",
+    "@types/howler": "^2.2.13",
+    "howler": "^2.2.4",
+    "pixi.js": "^8.9.1"
+  }
+}

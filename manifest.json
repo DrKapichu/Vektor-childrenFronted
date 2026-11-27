@@ -1,0 +1,20 @@
+{
+  "name": "Vektor 2.0",
+  "short_name": "Vektor",
+  "display": "standalone",
+  "background_color": "#0000",
+  "theme_color": "#000000",
+  "orientation": "landscape",
+  "icons": [
+    {
+      "src": "static/favicon32.png",
+      "sizes": "32x32",
+      "type": "image/png"
+    },
+    {
+      "src": "static/favicon256.png",
+      "sizes": "256x256",
+      "type": "image/png"
+    }
+  ]
+}
