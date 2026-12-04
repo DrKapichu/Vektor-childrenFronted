@@ -4,6 +4,7 @@ import { GameScreen, OnLeaveAction } from "./game/GameScreen";
 import { AssetLoader } from "./lib/AssetLoader";
 import { Tweener } from "./lib/Tweener";
 import { EnterPhaseResultEx, type ExtendedError, IExtendedError, IPhaseDefinition, UserDataDto } from "./logiclib/nswagclient";
+import { ApiWrapperFake } from "./logiclib/ApiWrapperFake";
 import { ServiceProvider } from "./logiclib/serviceProvider";
 import { ThemeManager } from "./ThemeManager";
 import { GameMenu } from "./vektor/map/GameMenu";
@@ -24,8 +25,10 @@ import { TriggerManager } from "./TriggerManager";
 import { ContainerBase } from "./lib/graphics/ContainerBase";
 import { LoggingTools } from "./logiclib/logging";
 import { UsernameOverlay } from "./UsernameOverlay";
-import { WrappingAudioManager } from "./logiclib/audio";
+import { AudioMgr, WrappingAudioManager } from "./logiclib/audio";
 import { Checkbox } from "./ui/Checkbox";
+import { LoadingOverlay } from "./ui/LoadingOverlay";
+import { GameMenuBase } from "./ui/GameMenuBase";
 
 
 export class App extends AppBase {
@@ -104,6 +107,7 @@ export class App extends AppBase {
         resizeFunc(this.createSizeChangeArgs());
 
         await super.init();
+        AudioMgr.i?.preload(["drop"], "fx").catch(() => {});
         [
             VektorBattleProgVis,
             VektorTimeProgVis,
@@ -183,7 +187,9 @@ export class App extends AppBase {
         };
 
         username = username.trim();
-        if (username.indexOf("test") == 0) {
+        const isOfflineDemo = ServiceProvider.instance.apiWrapper instanceof ApiWrapperFake;
+        if (isOfflineDemo && username.length > 0) {
+        } else if (username.indexOf("test") == 0) {
         } else if (username.length < 4 || username.indexOf(" ") < 0) {
             this.openLoginScreen();
             return;
@@ -229,7 +235,7 @@ export class App extends AppBase {
         return phaseInfo;
     }
 
-    private get showBackButton() { return this.currentUsername?.indexOf("test") === 0; }
+    private get showBackButton() { return this.currentUsername?.indexOf("test") === 0 || ServiceProvider.instance.apiWrapper instanceof ApiWrapperFake; }
     async startGameForce(gameId: string, data: EnterPhaseResultEx) {
         const dataWrapper = createPhaseDataWrapper(data);
         // console.log("starting game", gameId, data);
@@ -269,38 +275,46 @@ export class App extends AppBase {
     }
 
     async startGame(gameId: string) {
-        // const start = Date.now();
         console.log("Start game", gameId);
-        
-        const overlay = new Graphics();
-        overlay.fill({ color: 0x010101, alpha: 1 });
-        overlay.rect(0, 0, ThemeManager.theme.stageSize.x, ThemeManager.theme.stageSize.y);
-        // overlay.rect(0, 0, this.stage.width, this.stage.height);
-        overlay.fill();
-        overlay.alpha = 0;
-        this.root.addChild(overlay);
 
-        const fade = Tweener.addTween(overlay, { alpha: 1, time: 4 });
-        const data = await this.loadGameData(gameId);
-        // console.log("loaded", Date.now() - start);
-        if (!data) {
-            // TODO: warning dialog?
-            console.error("No game data");
-            return;
-        }
+        const loadingOverlay = new LoadingOverlay();
+        loadingOverlay.zIndex = 2000;
+        this.root.addChild(loadingOverlay);
 
-        // const start = Date.now();
-        if (!data.progVisualizer) {
-            if (data.type == "PhaseArrows") {
-                data.progVisualizer = "";
+        try {
+            const data = await this.loadGameData(gameId);
+            if (!data) {
+                throw new Error(`No game data returned for ${gameId}`);
             }
-        }
-        // console.log("preloaded", Date.now() - start);
-        await this.startGameForce(gameId, data);
 
-        fade?.dispose();
-        if (overlay.parent) overlay.parent.removeChild(overlay);
-        overlay.destroy();
+            if (!data.progVisualizer) {
+                if (data.type == "PhaseArrows") {
+                    data.progVisualizer = "";
+                }
+            }
+
+            await this.startGameForce(gameId, data);
+        } catch (err) {
+            console.error("Failed to start game", gameId, err);
+            if (this.currentScreen instanceof GameMenuBase) {
+                this.currentScreen.resetStartLock();
+            }
+            const errMsg = ErrorHandling.getErrorObject(err);
+            this.root.addChild(
+                new DialogGeneric(
+                    {
+                        title: "Connection Error",
+                        description: errMsg.message || "Could not load exercise. Please try again.",
+                        closeButtonText: "Retry"
+                    },
+                    () => {
+                        this.startGame(gameId);
+                    }
+                )
+            );
+        } finally {
+            loadingOverlay.dispose();
+        }
     }
 
     async openMenuScreen() {
@@ -311,29 +325,48 @@ export class App extends AppBase {
         }
         this.currentScreen?.dispose();
 
-        await this.handleUserData();
+        const loadingOverlay = new LoadingOverlay();
+        loadingOverlay.zIndex = 2000;
+        this.root.addChild(loadingOverlay);
 
-        const triggered = await new TriggerManager().check(() => {
-            this.openMenuScreen();
-        });
-        if (triggered instanceof Container) {
-            this.root.addChild(triggered);
-        } else {
-            const menu = new GameMenu(ThemeManager.theme, ServiceProvider.instance.apiWrapper, this.showBackButton);
-            this.currentScreen = menu;
-            menu.onStartGame.add(def => {
-                const gameId = def.data?.id || def.id || "numberline"; // npals numberline WM_grid WM_circle WM_rotate WM_numbers
-                this.startGame(gameId);
+        try {
+            await this.handleUserData();
+
+            const triggered = await new TriggerManager().check(() => {
+                this.openMenuScreen();
             });
-            await AssetLoader.preload(this.currentScreen.assetsToLoad);
-            this.currentScreen.init();
-            await this.currentScreen.preload();
-            this.root.addChild(this.currentScreen);
+            if (triggered instanceof Container) {
+                this.root.addChild(triggered);
+            } else {
+                const menu = new GameMenu(ThemeManager.theme, ServiceProvider.instance.apiWrapper, this.showBackButton);
+                this.currentScreen = menu;
+                menu.onStartGame.add(def => {
+                    const gameId = def.data?.id || def.id || "numberline"; // npals numberline WM_grid WM_circle WM_rotate WM_numbers
+                    this.startGame(gameId);
+                });
+                await AssetLoader.preload(this.currentScreen.assetsToLoad);
+                this.currentScreen.init();
+                await this.currentScreen.preload();
+                this.root.addChild(this.currentScreen);
+            }
+        } catch (err) {
+            console.error("Failed to open menu screen", err);
+            const errMsg = ErrorHandling.getErrorObject(err);
+            this.root.addChild(
+                new DialogGeneric(
+                    {
+                        title: "Connection Error",
+                        description: errMsg.message || "Could not load map. Please try again.",
+                        closeButtonText: "Retry"
+                    },
+                    () => {
+                        this.openMenuScreen();
+                    }
+                )
+            );
+        } finally {
+            loadingOverlay.dispose();
         }
-
-        // const x = new UnlockMonsterTriggerAction({}); // new NewItemTriggerAction({ itemId: "projectileStaff"}); // staff03
-        // // const x = new MagicCutSceneTriggerAction({ backgroundSound: "intro_slide_##.mp3", imageBasePath: "magical/intro/intro##.jpg", noOfImages: 12 })
-        // this.currentScreen.addChild(x);
     };
 }
 

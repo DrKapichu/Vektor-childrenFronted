@@ -132,6 +132,9 @@ export abstract class GameMenuBase extends ScreenBase {
     protected abstract subLoadComplete(): void;
 
     protected isStartingTest = false;
+    public resetStartLock() {
+        this.isStartingTest = false;
+    }
     protected startGame(id: string, data?: IPhaseDefinition) {
         if (this.isStartingTest) {
             return;

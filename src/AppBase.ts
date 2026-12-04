@@ -56,11 +56,11 @@ export abstract class AppBase {
         pixi.ticker.add((time) => {
             DoLater.tick(time.deltaMS); //elapsedMS
             Tweener.tick(time.deltaMS / 1000);
-            Array.from(SceneGraph.getDescendants(this.stage)).forEach(o => { 
+            for (const o of SceneGraph.getDescendants(this.stage)) {
                 if ((<any>o).update) {
                     (<any>o).update(time.deltaMS); //deltaTime
                 }
-            });
+            }
         });
     }
 

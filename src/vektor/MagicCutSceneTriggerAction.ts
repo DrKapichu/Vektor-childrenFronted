@@ -28,6 +28,8 @@ import { CharacterPartsRepository } from "./characters/hero/CharacterPartsReposi
 import { ThemeText } from "../ui/ThemeText";
 import { DialogGeneric } from "../game/verbal/DialogGeneric";
 
+import { LoadingOverlay } from "../ui/LoadingOverlay";
+
 export interface MagicCutSceneConfig {
     noOfImages: number;
     imageBasePath: string;
@@ -39,8 +41,10 @@ export interface MagicCutSceneConfig {
 export class MagicCutSceneTriggerAction extends ContainerBase {
     private cutSceneName = "intro"
     private currentIndex = -1;
-    private images: Container[] = [];
+    private images: (Container | null)[] = [];
     private previousButton?: BitmapButton;
+    private loadingOverlay?: LoadingOverlay;
+    private slideLoadPromises: Map<number, Promise<void>> = new Map();
 
     constructor(private properties: MagicCutSceneConfig, private closeCallBack?: Function) {
         super();
@@ -48,58 +52,102 @@ export class MagicCutSceneTriggerAction extends ContainerBase {
         if (false) { //App.instance.urlParameters["noIntro"]) {
             this.dispose();
         } else {
-            this.addChild(new Overlay(1));            
-            // (<CognitionMattersApp>App.instance).currentPage.addChild(this);
+            this.addChild(new Overlay(1));
+            this.loadingOverlay = new LoadingOverlay();
+            this.addChild(this.loadingOverlay);
             this.onPreLoad();
         }
     }
 
-    onPreLoad() {
-        AssetLoader.preload(this.imageList).then(() => {
+    private ensureSlideLoaded(index: number): Promise<void> {
+        const existing = this.slideLoadPromises.get(index);
+        if (existing) return existing;
+        const list = this.imageList;
+        if (index < 0 || index >= list.length) return Promise.resolve();
+        const promise = AssetLoader.preload([list[index]], { throwOnError: true });
+        this.slideLoadPromises.set(index, promise);
+        return promise;
+    }
+
+    private preloadRemainingInBackground() {
+        const list = this.imageList;
+        for (let i = 1; i < list.length; i++) {
+            // Kick off background preloading without blocking playback
+            this.ensureSlideLoaded(i).catch(err => {
+                console.warn(`Background preload failed for slide ${i}`, err);
+            });
+        }
+    }
+
+    async onPreLoad() {
+        const list = this.imageList;
+        if (list.length === 0) {
+            this.dispose();
+            return;
+        }
+        try {
+            await this.ensureSlideLoaded(0);
+            if (this.isDisposed) return;
+            this.removeLoadingOverlay();
             this.addContent();
             this.showNext();
-        });
+            this.preloadRemainingInBackground();
+        } catch (err) {
+            if (this.isDisposed) return;
+            this.removeLoadingOverlay();
+            console.error("Failed to load intro slide 0", err);
+            this.addChild(new DialogGeneric(
+                { title: "Error", description: "Could not load story. Please try again.", closeButtonText: "Retry" },
+                () => {
+                    this.slideLoadPromises.delete(0);
+                    this.loadingOverlay = new LoadingOverlay();
+                    this.addChild(this.loadingOverlay);
+                    this.onPreLoad();
+                }
+            ));
+        }
+    }
+
+    private removeLoadingOverlay() {
+        if (this.loadingOverlay) {
+            this.loadingOverlay.dispose();
+            this.loadingOverlay = undefined;
+        }
+    }
+
+    private createSlideContainer(path: string): Container {
+        const rect = new Rectangle(10, 10, App.instance.rendererManager.stageWidth - 20, App.instance.rendererManager.stageHeight - 20);
+        let image: Container;
+        try {
+            image = new SimpleBitmap(path);
+        } catch (err) {
+            const im = new Graphics();
+            image = im;
+            im
+                .fill(0xff0000)
+                .rect(0, 0, 200, 200)
+                .fill();
+        }
+        image.pivot = new Point(image.width * 0.5, image.height * 0.5);
+        image.x = rect.x + rect.width * 0.5;
+        image.y = rect.y + rect.height * 0.5;
+        image.visible = false;
+        // Insert below UI buttons (which are at the top of children)
+        this.addChildAt(image, Math.min(1, this.children.length));
+        return image;
     }
 
     addContent() {
-        const rect = new Rectangle(10, 10, App.instance.rendererManager.stageWidth-20, App.instance.rendererManager.stageHeight-20);
-
-        const randomXoffset = 0; //70;
-        const randomYoffset = 0; //40;
-        const randomRotOffset = 0; //Trigonometry.degreeToRad(5);
-
-        for (const path of this.imageList) {
-            let image: Container;
-            try {
-                image = new SimpleBitmap(path);
-            } catch (err) {
-                const im = new Graphics();
-                image = im;
-                im
-                    .fill(0xff0000)  // im.beginFill(0xff0000);
-                    .rect(0, 0, 200, 200) //im.drawRect(0, 0, 200, 200);
-                    .fill(); //im.endFill();
-            }
-            image.pivot = new Point(image.width * 0.5, image.height * 0.5);
-            image.x = rect.x + rect.width * 0.5 + Math.random() * randomXoffset - randomXoffset * 0.5;
-            image.y = rect.y + rect.height * 0.5 + Math.random() * randomYoffset - randomYoffset * 0.5;
-            image.rotation = Math.random() * randomRotOffset - randomRotOffset * 0.5;
-            image.visible = false;
-            this.addChild(image);
-
-            this.images.push(image);
-        }
+        const rect = new Rectangle(10, 10, App.instance.rendererManager.stageWidth - 20, App.instance.rendererManager.stageHeight - 20);
+        this.images = new Array(this.imageList.length).fill(null);
 
         const continueButton = ThemeManager.theme.createButton("next");
-        // continueButton.clickSounds = [];
         continueButton.x = rect.x + rect.width - continueButton.width;
         continueButton.y = rect.y + rect.height - continueButton.height;
         continueButton.clicked.add(this.showNext, this);
         this.addChild(continueButton);
-        // this.nextButton = continueButton;
 
         const previousButton = ThemeManager.theme.createButton("previous");
-        // previousButton.clickSounds = [];
         previousButton.x = rect.x;
         previousButton.y = rect.y + rect.height - previousButton.height;
         previousButton.clicked.add(this.showPrevious, this);
@@ -111,7 +159,7 @@ export class MagicCutSceneTriggerAction extends ContainerBase {
         }
     }
 
-    private showNext() {
+    private async showNext() {
         const audio = ServiceProvider.instance.audio;
         if (this.currentIndex == this.properties.noOfImages - 1) {
             if (this.properties.endBackgroundSound) {
@@ -122,32 +170,59 @@ export class MagicCutSceneTriggerAction extends ContainerBase {
             new DoLater(this, this.dispose, 0);
             return;
         }
-        this.showSlide(++this.currentIndex);
+        const prevIndex = this.currentIndex;
+        const nextIndex = prevIndex + 1;
+        await this.ensureSlideAndShow(prevIndex, nextIndex);
         if (this.properties.soundBasePath) {
-            audio.play(this.properties.soundBasePath.replace("##", `${this.currentIndex}`)); //this.cutSceneName + "_slide_"+(this.currentImage+1), { category: "fx"});
+            audio.play(this.properties.soundBasePath.replace("##", `${this.currentIndex}`));
         }
     }
 
-    private showPrevious() {
-        if (this.currentIndex == 0) return;
-        this.showSlide(--this.currentIndex);
+    private async showPrevious() {
+        if (this.currentIndex <= 0) return;
+        const prevIndex = this.currentIndex;
+        await this.ensureSlideAndShow(prevIndex, prevIndex - 1);
     }
 
-    private showSlide(index: number) {
+    private async ensureSlideAndShow(prevIndex: number, targetIndex: number) {
+        const list = this.imageList;
+        if (!AssetLoader.has(list[targetIndex].split('/').splice(-1, 1)[0].split('.')[0])) {
+            this.loadingOverlay = new LoadingOverlay();
+            this.addChild(this.loadingOverlay);
+            try {
+                await this.ensureSlideLoaded(targetIndex);
+            } catch (err) {
+                console.warn(`Failed to load slide ${targetIndex}`, err);
+            } finally {
+                this.removeLoadingOverlay();
+            }
+        }
+        if (this.isDisposed) return;
+        this.currentIndex = targetIndex;
+        this.showSlide(prevIndex, targetIndex);
+    }
+
+    private showSlide(prevIndex: number, index: number) {
         const transitionDuration = 0.6;
-        if (this.currentIndex > -1) {
-            const lastImage = this.images[this.currentIndex];
-            Tweener.removeTweens(lastImage);
-            Tweener.addTween(lastImage, { delay: transitionDuration * 0.3, time: transitionDuration, alpha:0, onComplete: () => {
-                lastImage.visible=false;
-            }});
+        if (prevIndex > -1 && prevIndex !== index) {
+            const lastImage = this.images[prevIndex];
+            if (lastImage) {
+                Tweener.removeTweens(lastImage);
+                Tweener.addTween(lastImage, { delay: transitionDuration * 0.3, time: transitionDuration, alpha: 0, onComplete: () => {
+                    lastImage.visible = false;
+                }});
+            }
         }
 
-        const newImage = this.images[index];
+        let newImage = this.images[index];
+        if (!newImage) {
+            newImage = this.createSlideContainer(this.imageList[index]);
+            this.images[index] = newImage;
+        }
         newImage.alpha = 0;
         newImage.visible = true;
         Tweener.removeTweens(newImage);
-        Tweener.addTween(newImage, {delay: 0, time: transitionDuration, alpha:1});
+        Tweener.addTween(newImage, { delay: 0, time: transitionDuration, alpha: 1 });
 
         if (this.previousButton) this.previousButton.visible = this.currentIndex != 0;
     }
@@ -165,6 +240,7 @@ export class MagicCutSceneTriggerAction extends ContainerBase {
 
     }
     dispose() {
+        this.removeLoadingOverlay();
         super.dispose();
         if (this.closeCallBack) this.closeCallBack();
         this.closeCallBack = undefined;
