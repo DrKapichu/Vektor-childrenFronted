@@ -64,7 +64,14 @@ export class RevealEffect {
             this._complete.dispatch();
         });
     }
-    constructor(protected target: Container, delay: number, protected type?: RevealEffectType, private playSound = false) {
+    constructor(
+        protected target: Container,
+        delay: number,
+        protected type?: RevealEffectType,
+        private playSound = false,
+        private duration = 0.4,
+        private startScaleFactor = 0.6
+    ) {
         this.target.visible = false;
         new DoLater(this, this.startTween, delay);
     }
@@ -86,13 +93,14 @@ export class RevealEffect {
             const endX = this.target.position.x;
             const endY = this.target.position.y;
             const endScale = this.target.scale.x;
-            this.target.position.x += (bounds.width * 0.5 + bounds.x * 0.5 - this.target.pivot.x) * 0.6 * endScale;
-            this.target.position.y += (bounds.height * 0.5 + bounds.y * 0.5 - this.target.pivot.y) * 0.6 * endScale;
-            this.target.scale.x = endScale * 0.6;
-            this.target.scale.y = endScale * 0.6;
+            const offsetFactor = 1 - this.startScaleFactor;
+            this.target.position.x += (bounds.width * 0.5 + bounds.x * 0.5 - this.target.pivot.x) * offsetFactor * endScale;
+            this.target.position.y += (bounds.height * 0.5 + bounds.y * 0.5 - this.target.pivot.y) * offsetFactor * endScale;
+            this.target.scale.x = endScale * this.startScaleFactor;
+            this.target.scale.y = endScale * this.startScaleFactor;
 
-            Tweener.addTween(this.target.position, { time: 0.4, transition: "easeOutElastic", x: endX, y: endY });
-            Tweener.addTween(this.target.scale, { time: 0.4, transition: "easeOutElastic", x: endScale, y: endScale, onComplete:() => this.onComplete() });
+            Tweener.addTween(this.target.position, { time: this.duration, transition: "easeOutElastic", x: endX, y: endY });
+            Tweener.addTween(this.target.scale, { time: this.duration, transition: "easeOutElastic", x: endScale, y: endScale, onComplete:() => this.onComplete() });
         }
     }
 

@@ -32,13 +32,12 @@ export class StarAnimation extends SimpleBitmap {
         s.startAnimation();
     }
 
-    startAnimation() {
+    startAnimation(duration = 0.5) {
         if (!this.parent) {
             this.dispose();
             return;
         }
         this.visible = true;
-        const duration = 0.5;
         Tweener.addTween(this, {time: duration, rotation: this.rotation+3});
         Tweener.addTween(this.position, {time: duration, transition: "easeInSine", x: this.targetPos.x});
         Tweener.addTween(this.scale, {time: duration, transition: "easeOutCubic", x: 0.2, y: 0.2});

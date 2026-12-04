@@ -40,16 +40,25 @@ export class VektorPostPhaseDialog extends DialogBase {
         super.preload();
     }
 
+    private pendingKeyReveals: { container: ContainerBase, delayMs: number }[] = [];
+    private pendingStarAnims: StarAnimation[] = [];
+    private celebrationStarted = false;
+    private newStarCount = 0;
+    private keyAnimationEndSec = 0;
+
     protected addContent() {
         this.content.align = "MIN";
-        // var maxWidth = Math.min(Settings.appWidth*0.7, 600);
 
         const characterFrame = new InsetFrame(175, 268);
         this.statsArea.addChildAt(characterFrame, 0);
 
         const statsList = new VList(Settings.defaultBuffer, "CENTER");
 
-        let keyDelay = 0;
+        let keyDelaySec = 0;
+        this.pendingKeyReveals = [];
+        this.pendingStarAnims = [];
+        this.keyAnimationEndSec = 0;
+
         if (this.wonRace) {
             const medalsContainer = new ContainerBase();
             statsList.addChild(medalsContainer);
@@ -60,7 +69,7 @@ export class VektorPostPhaseDialog extends DialogBase {
                 background.centerRegistrationPoint();
                 background.scale = 0.55;
 
-                background.x = background.width * 0.5 + (background.width + Settings.defaultBuffer) * (h-1);
+                background.x = background.width * 0.5 + (background.width + Settings.defaultBuffer) * (h - 1);
                 background.y = background.height * 0.5;
                 medalsContainer.addChild(background);
 
@@ -77,9 +86,11 @@ export class VektorPostPhaseDialog extends DialogBase {
 
                     if (h > this.startMedalCount) {
                         numUnlocks++;
-                        keyDelay = 0.3 + numUnlocks * 0.6;
-                        new RevealEffect(medalContainer, keyDelay, "POP");
-                        // setTimeout(() => SoundManager.instance.playEffect("medal_1"), keyDelay)
+                        // RevealEffect uses DoLater (milliseconds): give card + character 1.5s on screen before key pops
+                        keyDelaySec = 1.5 + (numUnlocks - 1) * 0.9;
+                        medalContainer.visible = false;
+                        this.pendingKeyReveals.push({ container: medalContainer, delayMs: Math.round(keyDelaySec * 1000) });
+                        this.keyAnimationEndSec = keyDelaySec + 0.9;
                     }
                 }
             }
@@ -87,33 +98,26 @@ export class VektorPostPhaseDialog extends DialogBase {
         }
 
         // star meter
-        //statsList.addChild(new MathAdvText("#magic_collected_crystals", Styles.font_ui_texts));
         const meterStart = Math.floor(this.startStarCount / VektorPostPhaseDialog.starMeterMaxValue) * VektorPostPhaseDialog.starMeterMaxValue;
         const meterEnd = meterStart + VektorPostPhaseDialog.starMeterMaxValue;
         this.starMeter = ThemeManager.theme.createProgressBar(275, 35, meterStart, meterEnd, this.startStarCount);
         statsList.addChild(this.starMeter);
-        const starMeterDelay = keyDelay + 0.3;
 
-        const newStarCount = Math.min(this.endStarCount - this.startStarCount + 2, 9);
-        // TODO: if fill up to 100%, start over and show crystal dialog
-        const starAnimDuration = newStarCount * 0.15;
-        Tweener.addTween(this.starMeter, {delay: 0.5 + starMeterDelay, time: starAnimDuration, value: this.endStarCount, onComplete: () => { }}, {});
-        
+        this.newStarCount = Math.min(Math.max(this.endStarCount - this.startStarCount + 2, 0), 9);
         if (this.starMeter) {
-            for (let i = 0; i < newStarCount; i++) {
+            for (let i = 0; i < this.newStarCount; i++) {
                 StarAnimation.origin.x = RndUtils.randomRange(-80, -180);
                 StarAnimation.origin.y = RndUtils.randomRange(60, 160);
-                //const barPercentage = Math.min(1, this.starMeter.value / this.starMeter.max);
-                const yTarget = 5; //this.starMeter.barHeight * 0.5;
+                const yTarget = 5;
                 const starAnim = new StarAnimation(new Point(4, yTarget), false, false);
                 this.starMeter.addChild(starAnim);
                 starAnim.visible = false;
-                new DoLater(starAnim, starAnim.startAnimation, 1000 * (starMeterDelay + i * 0.1));
+                this.pendingStarAnims.push(starAnim);
             }
         }
 
         statsList.x = this.statsArea.width + Settings.defaultBuffer;
-        statsList.y = this.statsArea.height*0.5 - statsList.height*0.5;
+        statsList.y = this.statsArea.height * 0.5 - statsList.height * 0.5;
         this.statsArea.addChild(statsList);
         this.content.addChild(this.statsArea);
 
@@ -124,8 +128,6 @@ export class VektorPostPhaseDialog extends DialogBase {
         this.content.addChild(this.closeButton);
 
         this.closeButton.x = this.content.width * 0.5 - this.closeButton.width * 0.5;
-
-        new DoLater(this, this.showAchievements, 1000 * (starMeterDelay + starAnimDuration + 0.1));
     }
 
     addBackground() {
@@ -135,32 +137,55 @@ export class VektorPostPhaseDialog extends DialogBase {
         this.character.x = 91;
         this.character.y = 242;
         this.statsArea.addChildAt(this.character, 1);
+    }
 
-        if (this.wonRace){
+    override showComplete() {
+        super.showComplete();
+        if (this.celebrationStarted || this.isDisposed) return;
+        this.celebrationStarted = true;
+
+        if (this.wonRace && this.character) {
             this.character.playHappyAnimation();
         }
-        // TODO: new ButtonOrnaments(this.closeButton);
+
+        for (const reveal of this.pendingKeyReveals) {
+            new RevealEffect(reveal.container, reveal.delayMs, "POP", false, 0.9, 0.15);
+        }
+
+        const starFlightDurationSec = 0.75;
+        const starStaggerSec = 0.15;
+        const starStartSec = this.keyAnimationEndSec > 0 ? this.keyAnimationEndSec + 0.4 : 1.0;
+        const starFillDelaySec = starStartSec + 0.35;
+        const starFillDurationSec = Math.max(0.9, this.newStarCount * 0.18);
+
+        if (this.starMeter && this.newStarCount > 0) {
+            Tweener.addTween(this.starMeter, {
+                delay: starFillDelaySec,
+                time: starFillDurationSec,
+                transition: "easeOutCubic",
+                value: this.endStarCount
+            });
+
+            this.pendingStarAnims.forEach((starAnim, i) => {
+                new DoLater(starAnim, () => starAnim.startAnimation(starFlightDurationSec), Math.round(1000 * (starStartSec + i * starStaggerSec)));
+            });
+        }
+
+        const totalAnimEndSec = this.newStarCount > 0
+            ? Math.max(
+                starStartSec + (this.newStarCount - 1) * starStaggerSec + starFlightDurationSec,
+                starFillDelaySec + starFillDurationSec
+            ) + 0.15
+            : Math.max(0.5, this.keyAnimationEndSec + 0.2);
+
+        new DoLater(this, this.showAchievements, Math.round(totalAnimEndSec * 1000));
     }
 
     private showAchievements() {
-        // var list = TriggerManager.instance.checkTriggers(TriggerTimeType.POST_RACE, "ALL");
-        // if (this.wonRace) {
-        //     list.concat(TriggerManager.instance.checkTriggers(TriggerTimeType.POST_RACE_SUCCESS, "ALL"));
-        // } else {
-        //     list.concat(TriggerManager.instance.checkTriggers(TriggerTimeType.POST_RACE_FAIL, "ALL"));
-        // }
-        const list: TriggerActionData[] = [];
-
         const numStarMeterClockings = Math.floor(this.endStarCount / RaceWinDialog.starMeterMaxValue) - Math.floor(this.startStarCount / RaceWinDialog.starMeterMaxValue);
         if (numStarMeterClockings > 0) {
             this.addChild(new DialogGeneric({ image: "magic_crystal_1.psd" }));
-            //list.splice(0, 0, <TriggerActionData>{ id: "big_crystal", type: "AchievementTriggerAction", properties: { gfx: "magic_crystal_1.psd" } }); //
         }
-        // TriggerManager.instance.activateList(list, () => {
-        // //TriggerManager.instance.checkTriggersAndActivate(TriggerTimeType.POST_RACE, "ALL", ()=>{
-        // //     new RevealEffect(this.closeButton, 0.0, "POP");
-        //     this.closeButton.enabled=true;
-        // });
         if (this.closeButton) this.closeButton.enabled = true;
     }
 
@@ -171,10 +196,14 @@ export class VektorPostPhaseDialog extends DialogBase {
         this.hide();
     }
 
-
     dispose() {
-        // this.character=null;
-        // this.closeCallBack=null;
+        DoLater.removeAllObjectFunctions(this);
+        for (const starAnim of this.pendingStarAnims) {
+            DoLater.removeAllObjectFunctions(starAnim);
+        }
+        if (this.starMeter) {
+            Tweener.removeTweens(this.starMeter);
+        }
         super.dispose();
     }
 }
