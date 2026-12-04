@@ -82,100 +82,11 @@ app.init().then(() => {
     // return;
 
     const sp = ServiceProvider.instance;
-    if (sp.apiWrapper instanceof ApiWrapperFake) {
-        const collect = {
-            type: "READING_COLLECT",
-            stim:  <IReadingCollectStimuli> {
-                alternatives: [{ text: "kan"}, { text: "hann" }, { text: "land" }],
-                width: 2,
-                height: 2,
-
-                numberOfCorrectAlternatives: 1,
-                correctAlternative: { text: "land" }
-            }
-        };
-        const buildWord = {
-            type: "WORD",
-            stim: <IBuildWordsStimuli>{
-                stimuliType: "IMG", // WORD
-                target: { text: "banan" },
-                alternatives: ["a", "b", "g", "n", "m"],
-                filePath: ""
-            }
-        };
-        const alternatives = { // rhymes
-            type: "Alternatives",
-            stim: <IAlternativesStimuli>{
-                //stimuliTypes: ["IMG"], // WORD
-                target: { text: "bok", sound: "reading_words_bok", image: "wordpic_bok.png" }, // , "wordpic_bok.png"
-
-                //alternativeDisplayTypes: ["WORD"], // WORD SND
-                alternatives: [
-                    { text: "klok", sound: "reading_words_klok.mp3", image: "" },
-                    { text: "gås", sound: "reading_words_gaas.mp3", image: "" },
-                ]
-            }
-        }
-        const crossword = {
-            type: "Crossword",
-            stim: <ICrosswordProblemDefinition>{
-                problemId: 1
-            }
-        }
-        const wordpicMemo = {
-            type: "WORDPIC",
-            stim: <IWordPicMemoryStimuli>{
-                words: [
-                    { text: "apa", image: "wordpic/large/wordpic_apa.png" },
-                    { text: "tåg", image: "wordpic/large/wordpic_taag.png" },
-                ],
-                grid: [
-                    [{ index: 0, isImage: true}, { index: 1, isImage: true}],
-                    [{ index: 1, isImage: false}, { index: 0, isImage: false}],
-                ]
-            }
-        };
-        const rotation = {
-            type: "ROTATE",
-            stim: <IRotateShapeStimuli>{
-                "id"          : "795",
-                "correctIndex": 0,
-                "difficulty"  : 5.463334,
-                "alternatives": [{
-                    "shape": -4,
-                    "graphemes": [-6, 14, -1, 16]
-                }, {
-                    "shape"    : 4,
-                    "graphemes": [-6, 14, -1, 16 ]
-                }, {
-                    "shape"    : -4,
-                    "graphemes": [6, 14, -1, 16 ]
-                }
-                ],
-                "rotations"   : [89, 410, 293, 228]
-            }
-        }
-
-        const def = rotation; //  buildWord collect alternatives //nope: crossword
-        const type = def.type;
-        const stim = def.stim;
-
-        (<any>stim).type = type;
-        sp.apiWrapper.setNextStimuliAndSolution({ 
-            stimuli: (<any>stim) as IStimuli
-         });
-        sp.apiWrapper.registerGameDef({
-            id: "test", phases: [
-                (<IPhaseDefinition>{ type: "A", stimuliType: type } as PhaseDefinition)
-            ]
-        });
-        app.startGame("test"); // jspsych NVR_SO npals numberline WM_grid WM_rotate QnA test
+    if (sp.config.api.autoLoginUsername) {
+        app.login(sp.config.api.autoLoginUsername);
+    } else if (sp.apiWrapper instanceof ApiWrapperFake) {
+        app.login("Demo User");
     } else {
-        if (sp.config.api.autoLoginUsername) {
-            app.login(sp.config.api.autoLoginUsername);
-        } else {
-            app.openLoginScreen();
-        }
-        // app.openMenuScreen();
+        app.openLoginScreen();
     }
 });
