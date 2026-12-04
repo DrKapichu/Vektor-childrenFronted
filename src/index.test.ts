@@ -1,18 +1,14 @@
-// import { expect, test } from "vitest";
-// import { greet } from "./index";
-// import { DoLater } from "./lib/DoLater";
-// import { BearCharacter } from "./animation/BearCharacter"
+import { describe, expect, it } from "vitest";
+import { AssetLoader } from "./lib/AssetLoader";
+import { AudioMgr } from "./logiclib/audio";
 
-// test("greet function", () => {
-//   const b = new BearCharacter(1, 1, 1, 1);
-//   // console.log(b.attackType);
-//   // console.log(b.attackPower);
-//   // console.log(b.debugTree(c => `${c.label} (${ObjectUtils.getClassName(c)})`));
-//   b.playAttackAnimation();
-//   b.attackStarted?.add(() => console.log("attack started"));
-//   for (let i = 0; i < 20; i++) {
-//     console.log(i);
-//     DoLater.tick(10);
-//   }
-//   expect(greet("World")).toBe("Hello, World!");
-// });
+describe("Path resolution helpers", () => {
+    it("resolves AssetLoader base path", () => {
+        expect(AssetLoader.getPath("ui/buttons.json")).toBe("assets/ui/buttons.json");
+    });
+
+    it("resolves AudioMgr sound paths by category", () => {
+        expect(AudioMgr.resolveIdOrFile("drop", "fx")).toBe("assets/sound/fx/drop.mp3");
+        expect(AudioMgr.resolveIdOrFile("hello", "voice")).toBe("assets/sound/voice/sv-SE/hello.mp3");
+    });
+});
