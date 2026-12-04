@@ -23,13 +23,10 @@ export default defineConfig({
     base: "",
     build: {
         target: "esnext",
-		rollupOptions: {
+        rollupOptions: {
             output: {
-                // dir: 'dist/',
-                entryFileNames: 'assets/plugin.js',
-                // assetFileNames: 'assets/plugin.css',
-                chunkFileNames: "assets/chunk.js",
-                // manualChunks: undefined,
+                entryFileNames: 'assets/plugin-[hash].js',
+                chunkFileNames: 'assets/chunk-[hash].js',
             }
         }
     }
