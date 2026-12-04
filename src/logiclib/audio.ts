@@ -94,6 +94,7 @@ export class AudioMgr implements IAudioManager {
 
     private ctx?: AudioContext;
     private preloaded: Map<string, AudioBuffer>;
+    private inFlight: Map<string, Promise<AudioBuffer | null>>;
 
     constructor() {
         if (AudioMgr._instance) {
@@ -103,6 +104,7 @@ export class AudioMgr implements IAudioManager {
         }
 
         this.preloaded = new Map<string, AudioBuffer>();
+        this.inFlight = new Map<string, Promise<AudioBuffer | null>>();
     }
 
     private get context() {
@@ -120,16 +122,23 @@ export class AudioMgr implements IAudioManager {
         // TODO:
     }
 
+    async preload(idsOrFiles: string[], category?: AudioCategory) {
+        if (!this.context) return;
+        await Promise.all(
+            idsOrFiles.map(id => this.getOrFetch(AudioMgr.resolveIdOrFile(id, category), true))
+        );
+    }
+
     play(idOrFile: string, options?: { pitch?: number, volume?: number, category?: AudioCategory}) {
         return new Promise<void>((res, rej) => {
             this.playNode(idOrFile, options).then(node => {
                 if (!node) {
                     console.warn("play", idOrFile);
-                    rej();
+                    rej(new Error(`Failed to play audio: ${idOrFile}`));
                 } else {
                     node.onended = () => res();
                 }
-            }, rej => {});
+            }, err => rej(err));
         });
     }
 
@@ -150,6 +159,14 @@ export class AudioMgr implements IAudioManager {
             return null;
         }
 
+        if (ctx.state === "suspended") {
+            try {
+                await ctx.resume();
+            } catch (err) {
+                console.warn("AudioContext resume failed", err);
+            }
+        }
+
         idOrFile = AudioMgr.resolveIdOrFile(idOrFile, options?.category);
 
         const buf = await this.getOrFetch(idOrFile);
@@ -158,14 +175,12 @@ export class AudioMgr implements IAudioManager {
             return null;
         }
         const playSound = ctx.createBufferSource();
-        // console.log("options", options);
         if (options) {
             if (options.pitch != null) {
                 playSound.playbackRate.value = options.pitch;
             }
             if (options.volume != null) {
-                // TOOO: create volume node
-                //playSound.
+                // TODO: create volume node
             }
         }
         playSound.buffer = buf;
@@ -174,21 +189,40 @@ export class AudioMgr implements IAudioManager {
         return playSound;
     }
 
-    private async getOrFetch(idOrFile: string, keep: boolean = false) {
-        if (!this.ctx) throw new Error("No ctx");
+    private async getOrFetch(idOrFile: string, keep: boolean = true, timeoutMs: number = 10000): Promise<AudioBuffer | null> {
+        const ctx = this.context;
+        if (!ctx) throw new Error("No ctx");
+
         const found = this.preloaded.get(idOrFile);
         if (found) return found;
-        try {
-            const response = await fetch(idOrFile);
-            const buf = await response.arrayBuffer();
-            const decoded = await this.ctx.decodeAudioData(buf);
-            if (keep) {
-                this.preloaded.set(idOrFile, decoded);
+
+        const existing = this.inFlight.get(idOrFile);
+        if (existing) return existing;
+
+        const work = (async () => {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), timeoutMs);
+            try {
+                const response = await fetch(idOrFile, { signal: controller.signal });
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status} fetching ${idOrFile}`);
+                }
+                const buf = await response.arrayBuffer();
+                const decoded = await ctx.decodeAudioData(buf);
+                if (keep) {
+                    this.preloaded.set(idOrFile, decoded);
+                }
+                return decoded;
+            } catch (err) {
+                console.warn("AudioMgr getOrFetch failed", idOrFile, err);
+                return null;
+            } finally {
+                clearTimeout(timer);
+                this.inFlight.delete(idOrFile);
             }
-            return decoded;    
-        } catch (err) {
-            console.warn("", idOrFile, err);
-            return null;
-        }
+        })();
+
+        this.inFlight.set(idOrFile, work);
+        return work;
     }
 }

@@ -23,6 +23,21 @@ export class ApiWrapper {
 
 	private client: UserSessionApiClient;
 
+	private static readonly DEFAULT_TIMEOUT_MS = 15000;
+
+	private static async fetchWithTimeout(url: RequestInfo, init?: RequestInit, timeoutMs = ApiWrapper.DEFAULT_TIMEOUT_MS): Promise<Response> {
+		const controller = new AbortController();
+		const timer = setTimeout(() => controller.abort(), timeoutMs);
+		if (init?.signal) {
+			init.signal.addEventListener("abort", () => controller.abort(), { once: true });
+		}
+		try {
+			return await fetch(url, { ...init, signal: controller.signal });
+		} finally {
+			clearTimeout(timer);
+		}
+	}
+
 	constructor(private baseUrl: string) {
 		if (ApiWrapper.instance != null) {
 			console.error("ApiWrapper already instantiated");
@@ -32,7 +47,7 @@ export class ApiWrapper {
 		}
 		ApiWrapper.instance = this;
 
-		this.client = new UserSessionApiClient(this.baseUrl, { fetch: (url, init) => fetch(url, init)});
+		this.client = new UserSessionApiClient(this.baseUrl, { fetch: (url, init) => ApiWrapper.fetchWithTimeout(url, init) });
 	}
 
 	private getClientInfo() {
@@ -52,19 +67,18 @@ export class ApiWrapper {
 		extended.localTime = new Date(Date.now()).toISOString()
 		extended.clientInfo = clientInfo;
 		try {
-			const response = await fetch(`${this.baseUrl}/log/log`, {
+			await ApiWrapper.fetchWithTimeout(`${this.baseUrl}/log/log`, {
 				method: "POST",
 				headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' },
-				body: JSON.stringify(extended)}
-			);
-			// console.log("resp", response);
+				body: JSON.stringify(extended)
+			}, 5000);
 		} catch (err) {
 			console.error(err);
 		}
 	}
 
 	async login(username: string, overrides?: ConfigOverrides) {
-		const accountClient = new AccountApiClient(this.baseUrl, { fetch: (url, init) => fetch(url, init)});
+		const accountClient = new AccountApiClient(this.baseUrl, { fetch: (url, init) => ApiWrapper.fetchWithTimeout(url, init) });
 
 		overrides = overrides || <ConfigOverrides>{};
 		const populateOverridesFromUrlQuery = () => {
@@ -75,8 +89,6 @@ export class ApiWrapper {
 
 		// minu kami
 		const result = await accountClient.loginExt(username, <LoginData>{ overrides: overrides, clientInfo: this.getClientInfo() });
-		// const result = await accountClient.loginExt(username, new LoginData({ overrides: overrides, clientInfo: this.getClientInfo() }));
-		// const result = await accountClient.login(username, overrides);
 		if (!result.error) {
 			if (!result.sessionId) {
 				throw new Error('No sessionId provided');
@@ -91,7 +103,7 @@ export class ApiWrapper {
 					headers.set("username", username);
 					init.headers = headers;
 					init.cache = "no-cache";
-					return fetch(url, init);
+					return ApiWrapper.fetchWithTimeout(url, init);
 				}});
 		}
 		return result;
@@ -99,8 +111,10 @@ export class ApiWrapper {
 
 	async getAvailableActivities() { return await this.call(() => this.client.availableGames()); }
 	async getGamesAvailableAndHistory() { 
-		const history = await this.call(() => this.client.gameHistory());
-		const available =  await this.call(() => this.getAvailableActivities());
+		const [history, available] = await Promise.all([
+			this.call(() => this.client.gameHistory()),
+			this.call(() => this.getAvailableActivities())
+		]);
 		return <GamesInfo>{ available: available || [], history: history || [] };
 	}
 	private isInPhase: boolean = false;
